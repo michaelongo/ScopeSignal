@@ -154,44 +154,46 @@ cd ScopeSignal
 
 ### 2. Configure the backend
 
-Create a `.env` file in the project root:
+From the project root, create a `.env` file:
 
 ```env
 ADAPTION_API_KEY=your_api_key_here
 ```
 
+Keep this file private. Never commit API credentials to GitHub.
+
 Create and activate a Python virtual environment:
 
-```bash
+```powershell
 cd Backend
 python -m venv venv
-```
-
-On Windows PowerShell:
-
-```powershell
 .\venv\Scripts\Activate.ps1
 ```
 
 Install dependencies:
 
-```bash
+```powershell
 pip install -r requirements.txt
 ```
 
-Start the backend:
+Start the FastAPI server:
 
-```bash
+```powershell
 python -m uvicorn app.main:app --reload
 ```
 
-Backend runs locally at:
+Backend:
 
 http://127.0.0.1:8000
 
 Interactive API documentation:
 
 http://127.0.0.1:8000/docs
+
+Health check:
+
+http://127.0.0.1:8000/health
+
 
 ### 3. Configure the frontend
 
@@ -234,22 +236,56 @@ Configure `ADAPTION_API_KEY` in Render as a secret environment variable. Never e
 
 ---
 
-## Future Enhancements
+## Round 3 Improvements
 
-The following are proposed improvements for future development:
+ScopeSignal was extended with three major capabilities:
 
-1. **Contradiction Detection:** Identify conflicting requirements within a client's request.
-2. **Acceptance Criteria Generation:** Convert requirements into measurable conditions for project completion.
-3. **Brief Version History:** Track changes to project briefs and maintain previous versions.
+### 1. Contradiction Detection
+Identifies potentially conflicting requirements within the original client request. Each finding includes the two supporting statements, an explanation, severity classification and a suggested clarification question.
+
+### 2. Acceptance Criteria Generation
+Generates measurable, testable acceptance criteria associated with identified requirements, helping teams define how requested functionality can be verified.
+
+### 3. Project Brief Version History
+Allows users to save, view and restore previous project brief versions. Version history is stored locally in the user's browser using local storage; it is not cloud-synchronised.
+
+## Testing
+
+Local testing performed during Round 3 includes:
+
+- Backend Python syntax compilation and module import validation.
+- Successful HTTP 200 response from `POST /api/analyze`.
+- Contradiction detection tested with conflicting offline-operation and online-payment requirements.
+- Evidence statements, severity and clarification questions inspected.
+- Acceptance criteria generation inspected.
+- Frontend-to-backend integration tested locally.
+- Full analysis copying tested, including contradictions and acceptance criteria.
+- Final brief copying and deliverables checklist tested.
+- Browser workspace persistence and version history tested.
+- Responsive layout checked at mobile, tablet and desktop viewport sizes.
+- Frontend production build completed successfully using `npm run build`.
+
+## AI Usage Disclosure
+
+ScopeSignal uses the Adaption AI API with the GLM-5.3-Flash model to analyse natural-language project requests and generate structured requirements, clarification questions, contradiction findings, acceptance criteria and project briefs.
+
+The backend uses Pydantic models to validate structured AI responses. AI-generated findings are intended to support human review and should be verified before being treated as final project agreements.
+
+## Known Limitations
+
+- AI-generated analysis may require human verification and refinement.
+- The quality of results depends on the clarity and completeness of the original request.
+- Brief version history and workspace persistence are browser-local and are not synchronised across devices.
+- Live analysis requires an internet connection and access to the configured AI API.
+
 
 ---
 
 ## Project Status
 
-**Round 2 MVP — Deployed and functional.**
+**Round 3 — Feature implementation and local validation completed.**
 
-The application supports AI-powered requirements analysis, evidence-linked classification, deliverable identification, clarification question generation and editable project briefs.
-
+ScopeSignal includes AI-powered requirements analysis, evidence-linked classification, contradiction detection, acceptance criteria generation, project brief version history, deliverables tracking and editable project briefs.
 ---
 
 ## Author

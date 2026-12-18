@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -15,6 +15,8 @@ import {
   MessageSquareText,
   ShieldCheck,
   Sparkles,
+  AlertTriangle,
+  ListChecks,
   Target,
   WandSparkles,
   X
@@ -28,56 +30,234 @@ const API_URL =
 const SAMPLE_REQUEST = `Build a modern e-commerce website for my clothing brand. It should have product listings, user login and payment options. I need it quickly.`;
 
 function App() {
-  const [request, setRequest] = useState("");
-  const [result, setResult] = useState(null);
+  const [request, setRequest] = useState(() => {
+  try {
+    return localStorage.getItem("scopesignal_request_v1") || "";
+  } catch {
+    return "";
+  }
+});
+
+const [result, setResult] = useState(() => {
+  try {
+    const saved = localStorage.getItem("scopesignal_analysis_v1");
+    return saved ? JSON.parse(saved) : null;
+  } catch {
+    return null;
+  }
+});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [brief, setBrief] = useState("");
+  const [brief, setBrief] = useState(() => {
+  try {
+    return localStorage.getItem("scopesignal_active_brief_v1") || "";
+  } catch {
+    return "";
+  }
+});
   const [checkedItems, setCheckedItems] = useState([]);
   const [copied, setCopied] = useState("");
 
-  async function analyseRequest() {
-    if (request.trim().length < 15) {
-      setError("Please enter a project request containing at least 15 characters.");
-      return;
-    }
+const VERSION_STORAGE_KEY = "scopesignal_brief_versions_v1";
 
-    setLoading(true);
+const [versions, setVersions] = useState(() => {
+  try {
+    const saved = localStorage.getItem(VERSION_STORAGE_KEY);
+    return saved ? JSON.parse(saved) : [];
+  } catch {
+    return [];
+  }
+});
+
+const [selectedVersionId, setSelectedVersionId] = useState(null);
+
+const saveBriefVersion = () => {
+  const content = brief.trim();
+
+  if (!content) {
+    setError("Generate or enter a project brief before saving a version.");
+    return;
+  }
+
+  const latestVersion = versions[0];
+
+  if (latestVersion?.content === content) {
+    setError("This brief is already saved as the latest version.");
+    return;
+  }
+
+  const newVersion = {
+    id: crypto.randomUUID(),
+    content,
+    timestamp: new Date().toISOString(),
+  };
+
+  const updatedVersions = [newVersion, ...versions].slice(0, 20);
+
+  try {
+    localStorage.setItem(
+      VERSION_STORAGE_KEY,
+      JSON.stringify(updatedVersions)
+    );
+
+    setVersions(updatedVersions);
+    setSelectedVersionId(newVersion.id);
     setError("");
-    setResult(null);
-    setCheckedItems([]);
+  } catch {
+    setError("Unable to save this version. Check your browser storage.");
+  }
+};
+
+const selectedVersion = versions.find(
+  (version) => version.id === selectedVersionId
+);
+
+const restoreSelectedVersion = () => {
+  if (!selectedVersion) return;
+
+  const confirmed = window.confirm(
+    "Restore this saved version? Your current editable brief will be replaced."
+  );
+
+  if (confirmed) {
+    setBrief(selectedVersion.content);
+    setError("");
+  }
+};
+
+
+  const loadingQuotes = [
+  {
+    text: "First, solve the problem; then, write the code.",
+    author: "John Johnson"
+  },
+  {
+    text: "Great software begins with understanding the right problem.",
+    author: "ScopeSignal"
+  },
+  {
+    text: "Clarity is the foundation of successful execution.",
+    author: "ScopeSignal"
+  },
+  {
+    text: "Simplicity boils down to two steps: Identify the essential. Eliminate the rest.",
+    author: "Leo Babauta"
+  }
+];
+
+const [quoteIndex, setQuoteIndex] = useState(0);
+
+useEffect(() => {
+  if (!loading) {
+    setQuoteIndex(0);
+    return;
+  }
+
+  const interval = setInterval(() => {
+    setQuoteIndex((previous) =>
+      (previous + 1) % loadingQuotes.length
+    );
+  }, 4500);
+
+  return () => clearInterval(interval);
+}, [loading]);
+
+useEffect(() => {
+  try {
+    localStorage.setItem("scopesignal_request_v1", request);
+  } catch {
+    console.warn("Could not persist the project request.");
+  }
+}, [request]);
+
+useEffect(() => {
+  try {
+    if (result) {
+      localStorage.setItem(
+        "scopesignal_analysis_v1",
+        JSON.stringify(result)
+      );
+    } else {
+      localStorage.removeItem("scopesignal_analysis_v1");
+    }
+  } catch {
+    console.warn("Could not persist the analysis.");
+  }
+}, [result]);
+
+useEffect(() => {
+  try {
+    localStorage.setItem("scopesignal_active_brief_v1", brief);
+  } catch {
+    console.warn("Could not persist the active brief.");
+  }
+}, [brief]);
+
+
+
+async function analyseRequest() {
+  const projectRequest = request.trim();
+
+  if (projectRequest.length < 15) {
+    setError("Please enter a project request containing at least 15 characters.");
+    return;
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 90000);
+
+  setLoading(true);
+  setError("");
+  setCheckedItems([]);
+
+  try {
+    const response = await fetch(API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        project_request: projectRequest
+      }),
+      signal: controller.signal
+    });
+
+    let data;
 
     try {
-      const response = await fetch(API_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          project_request: request.trim()
-        })
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.detail || "Unable to analyse this request. Please try again."
-        );
-      }
-
-      setResult(data);
-      setBrief(data.analysis.project_brief || "");
-    } catch (err) {
-      setError(
-        err.message.includes("fetch")
-          ? "Cannot connect to ScopeSignal. Make sure your FastAPI backend is running on port 8000."
-          : err.message
-      );
-    } finally {
-      setLoading(false);
+      data = await response.json();
+    } catch {
+      throw new Error("The server returned an invalid response. Please try again.");
     }
+
+    if (!response.ok) {
+      throw new Error(
+        typeof data.detail === "string"
+          ? data.detail
+          : "Unable to analyse this request. Please try again."
+      );
+    }
+
+    if (!data.analysis || !data.analysis.project_brief) {
+      throw new Error("The analysis response was incomplete. Please retry.");
+    }
+
+    setResult(data);
+    setBrief(data.analysis.project_brief || "");
+  } catch (err) {
+    if (err.name === "AbortError") {
+      setError("Analysis timed out after 90 seconds. Please retry.");
+    } else if (err instanceof TypeError) {
+      setError("Cannot connect to ScopeSignal. Check your internet connection or backend availability.");
+    } else {
+      setError(err.message || "Something went wrong. Please try again.");
+    }
+  } finally {
+    clearTimeout(timeoutId);
+    setLoading(false);
   }
+}
+
 
   async function copyText(text, label) {
     try {
@@ -98,6 +278,9 @@ function App() {
   }
 
   const analysis = result?.analysis;
+  const isAnalysisOutdated = Boolean(
+  result && result.original_request !== request.trim()
+);
 
   const allRequirements = [
     ...(analysis?.confirmed || []),
@@ -105,42 +288,62 @@ function App() {
     ...(analysis?.missing || [])
   ];
 
-  function copyFullAnalysis() {
-    if (!analysis) return;
 
-    const content = [
-      "SCOPESIGNAL — PROJECT ANALYSIS",
-      "",
-      "ORIGINAL REQUEST",
-      result.original_request,
-      "",
-      "CONFIRMED REQUIREMENTS",
-      ...analysis.confirmed.map(
-        (item) => `- ${item.requirement}\n  Evidence: ${item.evidence}\n  Reason: ${item.reason}`
-      ),
-      "",
-      "UNCLEAR REQUIREMENTS",
-      ...analysis.unclear.map(
-        (item) => `- ${item.requirement}\n  Evidence: ${item.evidence}\n  Reason: ${item.reason}`
-      ),
-      "",
-      "MISSING INFORMATION",
-      ...analysis.missing.map(
-        (item) => `- ${item.requirement}\n  Reason: ${item.reason}`
-      ),
-      "",
-      "DELIVERABLES",
-      ...analysis.deliverables.map((item) => `- ${item}`),
-      "",
-      "CLIENT QUESTIONS",
-      ...analysis.questions.map((item, i) => `${i + 1}. ${item}`),
-      "",
-      "PROJECT BRIEF",
-      brief
-    ].join("\n");
+function copyFullAnalysis() {
+  if (!analysis) return;
 
-    copyText(content, "full");
-  }
+  const content = [
+    "SCOPESIGNAL — PROJECT ANALYSIS",
+    "",
+    "ORIGINAL REQUEST",
+    result.original_request,
+    "",
+    "CONFIRMED REQUIREMENTS",
+    ...analysis.confirmed.map(
+      (item) => `- ${item.requirement}\n  Evidence: ${item.evidence}\n  Reason: ${item.reason}`
+    ),
+    "",
+    "UNCLEAR REQUIREMENTS",
+    ...analysis.unclear.map(
+      (item) => `- ${item.requirement}\n  Evidence: ${item.evidence}\n  Reason: ${item.reason}`
+    ),
+    "",
+    "MISSING INFORMATION",
+    ...analysis.missing.map(
+      (item) => `- ${item.requirement}\n  Reason: ${item.reason}`
+    ),
+    "",
+    "CONTRADICTIONS",
+    ...(analysis.contradictions || []).flatMap((item, i) => [
+      `${i + 1}. ${item.description}`,
+      `  Severity: ${item.severity}`,
+      `  Statement A: ${item.evidence_a}`,
+      `  Statement B: ${item.evidence_b}`,
+      `  Explanation: ${item.explanation}`,
+      `  Suggested clarification: ${item.clarification_question}`,
+      ""
+    ]),
+    "",
+    "ACCEPTANCE CRITERIA",
+    ...(analysis.acceptance_criteria || []).flatMap((item) => [
+      `Requirement: ${item.requirement}`,
+      ...item.criteria.map((criterion, i) => `  ${i + 1}. ${criterion}`),
+      ""
+    ]),
+    "",
+    "DELIVERABLES",
+    ...analysis.deliverables.map((item) => `- ${item}`),
+    "",
+    "CLIENT QUESTIONS",
+    ...analysis.questions.map((item, i) => `${i + 1}. ${item}`),
+    "",
+    "PROJECT BRIEF",
+    brief
+  ].join("\n");
+
+  copyText(content, "full");
+}
+
 
   return (
     <div className="app-shell">
@@ -200,8 +403,8 @@ function App() {
               <p>Paste the message exactly as it was received from the client.</p>
             </div>
             <span className="privacy-label">
-              <ShieldCheck size={14} /> Your input
-            </span>
+  <ShieldCheck size={14} /> No account required
+</span>
           </div>
 
           <div className="input-card">
@@ -220,17 +423,25 @@ function App() {
 
             <textarea
               value={request}
-              onChange={(e) => setRequest(e.target.value)}
+              onChange={(e) => {
+  setRequest(e.target.value);
+  setError("");
+}}
               placeholder="Example: I need a modern website for my business. It should be simple, professional and ready as soon as possible..."
               maxLength={12000}
             />
 
             <div className="input-footer">
               <span>{request.length.toLocaleString()} / 12,000 characters</span>
+              {request.trim().length > 0 && request.trim().length < 15 && (
+  <span className="input-validation-hint">
+    Minimum 15 characters required.
+  </span>
+)}
               <button
                 className="analyse-button"
                 onClick={analyseRequest}
-                disabled={loading || request.trim().length < 15}
+                disabled={loading || !request.trim()}
               >
                 {loading ? (
                   <>
@@ -255,12 +466,25 @@ function App() {
           )}
 
           {loading && (
-            <div className="loading-panel">
-              <LoaderCircle className="spin" size={28} />
-              <h3>Examining your project request</h3>
-              <p>Extracting requirements, identifying ambiguity and preparing your brief.</p>
-            </div>
-          )}
+  <div className="loading-panel">
+    <LoaderCircle className="spin" size={28} />
+
+    <h3>Examining your project request</h3>
+
+    <p>
+      Extracting requirements, identifying ambiguity
+      and preparing your brief.
+    </p>
+
+    <div className="loading-quote" key={quoteIndex}>
+      <span>WHILE YOU WAIT</span>
+      <blockquote>
+        “{loadingQuotes[quoteIndex].text}”
+      </blockquote>
+      <small>— {loadingQuotes[quoteIndex].author}</small>
+    </div>
+  </div>
+)}
         </section>
 
         {analysis && (
@@ -268,6 +492,19 @@ function App() {
             <div className="results-heading">
               <div>
                 <span className="section-kicker">02 / ANALYSIS</span>
+                {isAnalysisOutdated && (
+  <div className="stale-analysis-warning">
+    <CircleHelp size={18} />
+    <div>
+      <strong>Previous analysis — not up to date</strong>
+      <p>
+        Your project request has changed. Analyse the updated request
+        to generate a new breakdown. The results below belong to
+        your previous request.
+      </p>
+    </div>
+  </div>
+)}
                 <h2>Your requirement breakdown</h2>
                 <p>Review each finding against the original client request.</p>
               </div>
@@ -280,7 +517,20 @@ function App() {
               </button>
             </div>
 
-            <div className="summary-grid">
+            <div className="results-guide">
+              <div className="results-guide-copy">
+                <span className="guide-eyebrow"><Sparkles size={13} /> YOUR NEXT STEPS</span>
+                <strong>Your request has been analysed. Here's how to use the results.</strong>
+                <p>Review conflicts and unanswered questions first, then refine your editable brief before sharing it.</p>
+              </div>
+              <nav className="results-jump-links" aria-label="Analysis sections">
+                <a href="#analysis-findings">01&nbsp; Findings</a>
+                <a href="#final-brief">02&nbsp; Final brief ↓</a>
+                <a href="#brief-history">03&nbsp; Version history</a>
+              </nav>
+            </div>
+
+            <div className="summary-grid" id="analysis-findings">
               <div className="summary-card confirmed-summary">
                 <span>CONFIRMED</span>
                 <strong>{analysis.confirmed.length}</strong>
@@ -368,6 +618,92 @@ function App() {
                   )}
                 </div>
               </div>
+              <div className="panel">
+  <div className="panel-heading">
+    <div>
+      <span className="category-label contradiction-label">
+        <AlertTriangle size={15} /> CONTRADICTIONS
+      </span>
+      <h3>Potential conflicts in the requirements</h3>
+    </div>
+
+    <span className="count">
+      {(analysis.contradictions || []).length}
+    </span>
+  </div>
+
+  {(analysis.contradictions || []).map((item, index) => (
+    <div className="requirement-item" key={index}>
+      <div className="conflict-title">
+        <h4>{item.description}</h4>
+        <span className={`severity severity-${item.severity}`}>
+          {item.severity}
+        </span>
+      </div>
+
+      <div className="conflict-evidence">
+        <span>STATEMENT A</span>
+        <blockquote>“{item.evidence_a}”</blockquote>
+      </div>
+
+      <div className="conflict-evidence">
+        <span>STATEMENT B</span>
+        <blockquote>“{item.evidence_b}”</blockquote>
+      </div>
+
+      <p>{item.explanation}</p>
+
+      <div className="clarification-box">
+        <strong>Suggested clarification</strong>
+        <p>{item.clarification_question}</p>
+      </div>
+    </div>
+  ))}
+
+  {(analysis.contradictions || []).length === 0 && (
+    <p className="empty-state">
+      No potential contradictions identified.
+    </p>
+  )}
+</div>
+<div className="panel">
+  <div className="panel-heading">
+    <div>
+      <span className="category-label criteria-label">
+        <ListChecks size={15} /> ACCEPTANCE CRITERIA
+      </span>
+      <h3>How requirements can be verified</h3>
+    </div>
+
+    <span className="count">
+      {(analysis.acceptance_criteria || []).reduce(
+        (total, item) => total + item.criteria.length,
+        0
+      )}
+    </span>
+  </div>
+
+  {(analysis.acceptance_criteria || []).map((item, index) => (
+    <div className="requirement-item" key={index}>
+      <h4>{item.requirement}</h4>
+
+      <div className="criteria-list">
+        {item.criteria.map((criterion, criterionIndex) => (
+          <div className="criteria-item" key={criterionIndex}>
+            <span>{criterionIndex + 1}</span>
+            <p>{criterion}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  ))}
+
+  {(analysis.acceptance_criteria || []).length === 0 && (
+    <p className="empty-state">
+      No acceptance criteria could be generated from confirmed requirements.
+    </p>
+  )}
+</div>
 
               <aside className="analysis-sidebar">
                 <div className="side-panel">
@@ -437,7 +773,7 @@ function App() {
               </aside>
             </div>
 
-            <div className="brief-panel">
+            <div className="brief-panel" id="final-brief">
               <div className="brief-heading">
                 <div>
                   <span className="section-kicker">03 / PROJECT BRIEF</span>
@@ -459,6 +795,93 @@ function App() {
                 onChange={(e) => setBrief(e.target.value)}
                 aria-label="Editable project brief"
               />
+
+<div className="version-history" id="brief-history">
+  <div className="version-history-heading">
+    <div>
+      <span className="category-label">VERSION CONTROL</span>
+      <h3>Project brief history</h3>
+      <p>Save milestones and revisit earlier drafts.</p>
+    </div>
+
+    <button
+      type="button"
+      className="save-version-button"
+      onClick={saveBriefVersion}
+      disabled={!brief.trim()}
+    >
+      Save current version
+    </button>
+  </div>
+
+  <p className="version-storage-note">
+    <span>ⓘ</span> Versions are stored locally in this browser.
+  </p>
+
+  {versions.length === 0 ? (
+    <div className="version-empty">
+      <FileText size={22} />
+      <p>No saved versions yet.</p>
+      <span>Save your first project brief version to start tracking changes.</span>
+    </div>
+  ) : (
+    <div className="version-list">
+      {versions.map((version, index) => (
+        <div className="version-row" key={version.id}>
+          <div>
+            <strong>
+              {index === 0 ? "Latest saved version" : `Version ${versions.length - index}`}
+            </strong>
+            <span>
+              {new Date(version.timestamp).toLocaleString()}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSelectedVersionId(version.id)}
+          >
+            {selectedVersionId === version.id ? "Selected" : "View"}
+          </button>
+        </div>
+      ))}
+    </div>
+  )}
+</div>
+
+{selectedVersion && (
+  <div className="version-preview">
+    <div className="version-preview-heading">
+      <div>
+        <strong>Saved version preview</strong>
+        <span>
+          {new Date(selectedVersion.timestamp).toLocaleString()}
+        </span>
+      </div>
+
+      <button
+        type="button"
+        onClick={restoreSelectedVersion}
+      >
+        Restore this version
+      </button>
+    </div>
+
+    <div className="version-comparison">
+      <div>
+        <span>SAVED VERSION</span>
+        <pre>{selectedVersion.content}</pre>
+      </div>
+
+      <div>
+        <span>CURRENT EDITABLE BRIEF</span>
+        <pre>{brief || "No current brief available."}</pre>
+      </div>
+    </div>
+  </div>
+)}
+
+
 
               <div className="brief-footer">
                 <span><ShieldCheck size={14} /> AI-generated draft · Human review recommended</span>

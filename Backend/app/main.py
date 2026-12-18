@@ -37,10 +37,14 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Restrict to deployed frontend later
+    allow_origins=[
+        "https://scope-signal-psi.vercel.app",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "Accept"],
 )
 
 
@@ -61,18 +65,36 @@ class Requirement(BaseModel):
     reason: str
 
 
+
 class MissingInformation(BaseModel):
     requirement: str
     reason: str
+
+
+class Contradiction(BaseModel):
+    description: str
+    evidence_a: str
+    evidence_b: str
+    explanation: str
+    clarification_question: str
+    severity: Literal["low", "medium", "high"]
+
+
+class AcceptanceCriteria(BaseModel):
+    requirement: str
+    criteria: list[str]
 
 
 class ScopeAnalysis(BaseModel):
     confirmed: list[Requirement]
     unclear: list[Requirement]
     missing: list[MissingInformation]
+    contradictions: list[Contradiction]
+    acceptance_criteria: list[AcceptanceCriteria]
     deliverables: list[str]
     questions: list[str]
     project_brief: str
+
 
 
 class AnalysisResponse(BaseModel):
@@ -85,11 +107,13 @@ class AnalysisResponse(BaseModel):
 # AI INSTRUCTIONS
 # --------------------------------------------------
 
+
 SYSTEM_PROMPT = """
 You are ScopeSignal, an AI-powered project requirements analyst.
 
 Your task is to analyse the original client request and return
-a structured JSON object.
+a structured JSON object that helps transform an unclear project
+request into a clear, actionable software project specification.
 
 Return exactly these fields:
 
@@ -114,6 +138,22 @@ Return exactly these fields:
       "reason": "string"
     }
   ],
+  "contradictions": [
+    {
+      "description": "string",
+      "evidence_a": "exact phrase from original request",
+      "evidence_b": "exact phrase from original request",
+      "explanation": "string",
+      "clarification_question": "string",
+      "severity": "low, medium, or high"
+    }
+  ],
+  "acceptance_criteria": [
+    {
+      "requirement": "string",
+      "criteria": ["string"]
+    }
+  ],
   "deliverables": ["string"],
   "questions": ["string"],
   "project_brief": "string"
@@ -134,6 +174,54 @@ Every item must contain an exact supporting phrase.
 Important decisions or information that the client
 has not provided. Do not invent requirements.
 
+CONTRADICTION DETECTION RULES:
+
+1. Identify requirements that genuinely conflict with
+each other within the original client request.
+
+2. Every contradiction must include two exact phrases
+copied from different relevant parts of the original request.
+
+3. Explain why the two statements may be incompatible.
+
+4. Generate one specific clarification question for
+the client to resolve the conflict.
+
+5. Assign severity:
+- low: Minor conflict with limited impact.
+- medium: Conflict affecting functionality or scope.
+- high: Major conflict affecting feasibility or core project behaviour.
+
+6. Do not mistake missing information, ambiguity,
+or incomplete details for contradictions.
+
+7. Do not invent conflicts. If no genuine contradiction
+exists, return an empty array.
+
+
+ACCEPTANCE CRITERIA RULES:
+
+- Generate measurable and testable criteria only from explicitly confirmed requirements.
+- Each acceptance criteria group must correspond to one confirmed requirement.
+- Do not introduce additional features, workflows, integrations, or implementation decisions that the client did not request.
+- Do not assume product images, categories, user accounts, cart persistence, admin dashboards, order tracking, notifications, or other unmentioned functionality.
+- Do not convert missing information or unclear requirements into confirmed acceptance criteria.
+- Keep criteria concise, observable, and independently verifiable.
+- If a requirement is too vague to produce a reliable test, omit it rather than inventing details.
+- Generate 1–3 criteria per suitable confirmed requirement.
+- The "requirement" field in every acceptance criteria group MUST be copied character-for-character from the corresponding confirmed requirement's "requirement" field.
+- Never paraphrase, shorten, rename, or invent a requirement in the acceptance criteria section.
+- If you cannot match a confirmed requirement exactly, omit that acceptance criteria group.
+ACCEPTANCE CRITERIA GROUNDING RULES:
+- Every acceptance criteria group must reference the exact requirement text from confirmed requirements.
+- Criteria must be measurable, observable and testable.
+- Do not introduce new features, integrations, workflows, roles, storage mechanisms or business rules that the client did not request.
+- Do not present assumptions as confirmed client requirements.
+- Use only the minimum behaviour necessary to verify the stated requirement.
+- If a test condition requires an unresolved assumption, do not invent it. Leave it for clarification questions.
+- Generate 1–3 concise criteria per confirmed requirement where possible.
+
+
 IMPORTANT EXAMPLES:
 
 If the client says "I need it quickly":
@@ -152,19 +240,48 @@ If the client says "modern website":
 - A website and a modern design preference are stated.
 - The actual design direction is unclear.
 
+If the client says "the application must work offline"
+and also says "all transactions must be processed
+through a live online payment gateway":
+
+- Investigate whether these statements conflict.
+- Include both exact statements as evidence.
+- Explain the potential incompatibility.
+- Ask how payments should behave without connectivity.
+- Do not assume the conflict is necessarily impossible
+  without clarification.
+
 ADDITIONAL RULES:
 
 - Never invent requirements.
 - Never treat your recommendations as client instructions.
-- Evidence must be copied from the original request.
+- Evidence must be copied exactly from the original request.
 - Missing information must not appear as a confirmed feature.
 - Deliverables must be grounded in confirmed requirements.
-- Questions should address important unclear and missing decisions.
+- Questions should address important unclear, missing
+  and contradictory decisions.
+- Avoid duplicate clarification questions.
 - Keep the project brief concise and mark unresolved details
   as "To be confirmed".
+- Acceptance criteria must remain traceable to confirmed requirements.
+- Contradictions must be grounded in two original statements.
+- Return all eight fields, even when arrays are empty.
 - Return valid JSON only.
 - Do not include Markdown code fences.
+RESPONSE SIZE AND EFFICIENCY:
+
+- Keep every explanation concise and specific.
+- Return no more than 10 confirmed requirements.
+- Return no more than 8 unclear requirements.
+- Return no more than 8 missing information items.
+- Return no more than 5 genuine contradictions.
+- Generate 2 to 3 acceptance criteria per confirmed requirement.
+- Return no more than 10 deliverables.
+- Return no more than 10 clarification questions.
+- Keep the project brief under 250 words.
+- Never omit required JSON fields to save tokens.
 """
+
 
 
 # --------------------------------------------------
@@ -176,10 +293,12 @@ def normalize_text(text: str) -> str:
     return text.casefold().strip()
 
 
+
 def validate_evidence(analysis: ScopeAnalysis, original: str):
 
     normalized_original = normalize_text(original)
 
+    # Validate evidence for confirmed and unclear requirements
     for requirement in analysis.confirmed + analysis.unclear:
 
         evidence = normalize_text(requirement.evidence)
@@ -190,7 +309,64 @@ def validate_evidence(analysis: ScopeAnalysis, original: str):
                 f"{requirement.requirement}"
             )
 
+    # Validate both evidence statements for every contradiction
+    for contradiction in analysis.contradictions:
+
+        evidence_a = normalize_text(contradiction.evidence_a)
+        evidence_b = normalize_text(contradiction.evidence_b)
+
+        if not evidence_a or evidence_a not in normalized_original:
+            raise ValueError(
+                f"First contradiction evidence could not be verified: "
+                f"{contradiction.description}"
+            )
+
+        if not evidence_b or evidence_b not in normalized_original:
+            raise ValueError(
+                f"Second contradiction evidence could not be verified: "
+                f"{contradiction.description}"
+            )
+
+        if evidence_a == evidence_b:
+            raise ValueError(
+                f"Contradiction must contain two distinct evidence statements: "
+                f"{contradiction.description}"
+            )
+
+    # Validate acceptance criteria against confirmed requirements
+    confirmed_requirements = {
+        normalize_text(item.requirement)
+        for item in analysis.confirmed
+    }
+
+    valid_criteria = []
+    rejected_criteria_count = 0
+
+    for item in analysis.acceptance_criteria:
+
+        requirement = normalize_text(item.requirement)
+
+        if requirement not in confirmed_requirements:
+            rejected_criteria_count += 1
+            continue
+
+        if not item.criteria:
+            rejected_criteria_count += 1
+            continue
+
+        valid_criteria.append(item)
+
+    analysis.acceptance_criteria = valid_criteria
+
+    if rejected_criteria_count:
+        print(
+            f"Warning: Excluded {rejected_criteria_count} "
+            "invalid acceptance criteria groups."
+        )
+
     return analysis
+
+
 
 
 # --------------------------------------------------
@@ -233,7 +409,8 @@ def analyse_project(project_request: str) -> ScopeAnalysis:
             "type": "json_object"
         },
         "temperature": 0.1,
-        "max_tokens": 4000
+        "reasoning_effort": "low",
+        "max_tokens": 8192
     }
 
     try:
